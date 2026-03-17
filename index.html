@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chọn nguồn dữ liệu</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="app-header__title">
+        <span class="badge">BETA</span>
+        <h1>Chọn nguồn dữ liệu</h1>
+        <p>Mỗi nền tảng có cấu trúc cột và lý do hủy khác nhau.</p>
+      </div>
+      <div class="app-header__actions">
+        <a class="primary-link" href="shopee.html">Shopee</a>
+        <a class="primary-link" href="tiktok.html">TikTok</a>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <section class="data-preview">
+        <div class="section-header">
+          <h2>Master data (danh mục sản phẩm)</h2>
+          <span id="masterMeta" class="section-meta">Import để hiển thị tên SP thay SKU/mã loại</span>
+        </div>
+        <div class="section-header">
+          <label class="file-upload">
+            <input type="file" id="masterFileInput" accept=".csv,.xlsx,.xls" />
+            <span>Chọn file master data</span>
+          </label>
+          <button id="masterClearBtn" class="ghost-btn ghost-btn--sm" type="button" hidden>Xóa master</button>
+        </div>
+        <div id="masterPreview" class="table-container empty-state">
+          <div class="empty-state__content">
+            <h3>Chưa có master data</h3>
+            <p>Cấu trúc: SKU | Tên SP | Mã Mẫu | Tên Mẫu | Mã Loại SP | Tên Loại SP | Ngang | Cao</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="data-preview">
+        <div class="section-header">
+          <h2>Gợi ý</h2>
+          <span class="section-meta">Bạn có thể bookmark từng page</span>
+        </div>
+        <div class="table-container empty-state">
+          <div class="empty-state__content">
+            <h3>Shopee / TikTok</h3>
+            <p>Vào từng page để import file đơn hàng và xem biểu đồ. Master data (nếu đã import) sẽ dùng để hiển thị tên SP thay vì SKU/mã loại.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Chọn đúng page để mapping header chính xác. Master data lưu trong phiên hiện tại.</span>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="index-master.js"></script>
+</body>
+</html>

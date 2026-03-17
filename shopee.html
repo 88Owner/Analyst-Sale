@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shopee - Phân tích hủy đơn</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="app-shell" data-source="shopee">
+    <header class="app-header">
+      <div class="app-header__title">
+        <span class="badge">SHOPPE</span>
+        <h1>Phân tích hủy đơn Shopee</h1>
+        <p>Import dữ liệu Shopee và xem tỷ lệ hủy theo lý do (roll-up / drill-down).</p>
+      </div>
+      <div class="app-header__actions">
+        <a class="ghost-btn" href="index.html">← Chọn nguồn</a>
+        <label class="file-upload">
+          <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" />
+          <span>Chọn file dữ liệu</span>
+        </label>
+        <button id="downloadSampleBtn" class="ghost-btn">Tải file mẫu</button>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <section class="data-preview" id="dataPreviewSection">
+        <div class="section-header">
+          <h2>Dữ liệu đã import</h2>
+          <span id="rowCount" class="section-meta">Chưa có dữ liệu</span>
+        </div>
+        <div id="tableContainer" class="table-container empty-state">
+          <div class="empty-state__content">
+            <h3>Chọn file để bắt đầu</h3>
+            <p>Ưu tiên các cột: Mã đơn hàng, Trạng Thái Đơn Hàng, Lý do hủy, SKU phân loại hàng, Tổng giá trị đơn hàng (VND), Đơn Vị Vận Chuyển.</p>
+          </div>
+        </div>
+
+        <div class="stats-grid" id="cancelStats">
+          <div class="stat-card">
+            <div class="stat-label" id="primaryCountLabel">Tổng số đơn</div>
+            <div class="stat-value" id="cancelledOrdersCount">—</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" id="primaryValueLabel">Tổng giá trị</div>
+            <div class="stat-value" id="cancelledOrdersValue">—</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view-menu" id="orderViewMenu" hidden>
+        <button class="view-tab is-active" type="button" data-view="all">Toàn bộ đơn hàng</button>
+        <button class="view-tab" type="button" data-view="cancelled">Đơn hủy</button>
+        <button class="view-tab" type="button" data-view="returnRefund">Trả hàng / hoàn tiền</button>
+      </section>
+
+      <section class="chart-panel">
+        <div class="section-header">
+          <div class="chart-title">
+            <h2 id="cancelChartTitle">Tỷ lệ hủy theo lý do</h2>
+            <div id="cancelBreadcrumb" class="section-meta">Roll-up</div>
+          </div>
+          <div class="chart-actions">
+            <span id="cancelSummary" class="section-meta">—</span>
+            <button id="cancelBackBtn" class="ghost-btn ghost-btn--sm" hidden>Quay lại</button>
+          </div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="cancelPieChart"></canvas>
+        </div>
+      </section>
+
+      <section class="chart-panel">
+        <div class="section-header">
+          <div class="chart-title">
+            <h2>Biểu đồ lý do hủy theo thời gian</h2>
+            <div class="section-meta">Xem xu hướng tăng/giảm</div>
+          </div>
+          <div class="chart-actions">
+            <label class="ctrl">
+              <span>Trục X</span>
+              <select id="trendGranularity">
+                <option value="day">Ngày</option>
+                <option value="week">Tuần</option>
+                <option value="month">Tháng</option>
+              </select>
+            </label>
+            <label class="ctrl">
+              <input type="checkbox" id="trendBreakdown" />
+              <span>Breakdown theo lý do</span>
+            </label>
+            <label class="ctrl">
+              <span>Top</span>
+              <select id="trendTopN">
+                <option value="3">3</option>
+                <option value="5" selected>5</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="chart-wrapper chart-wrapper--line">
+          <canvas id="cancelTrendChart"></canvas>
+        </div>
+      </section>
+
+      <section class="chart-panel">
+        <div class="section-header">
+          <div class="chart-title">
+            <h2>Tỷ lệ theo mẫu / loại / sản phẩm</h2>
+            <div id="skuPieBreadcrumb" class="section-meta">Theo mẫu (Gấm / PE / Còn lại)</div>
+          </div>
+          <div class="chart-actions">
+            <button id="skuPieBackBtn" class="ghost-btn ghost-btn--sm" type="button" hidden>← Quay lại</button>
+            <label class="ctrl">
+              <span>Top SP</span>
+              <select id="skuTopN">
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+                <option value="all">Toàn bộ</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="chart-wrapper chart-wrapper--pie">
+          <canvas id="cancelSkuChart"></canvas>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="app-footer">
+      <span>Dữ liệu Shopee đã import</span>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>window.APP_SOURCE = "shopee";</script>
+  <script src="app.js"></script>
+</body>
+</html>
