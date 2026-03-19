@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
   <div class="app-shell" data-source="shopee">
@@ -40,17 +42,6 @@
             <p>Ưu tiên các cột: Mã đơn hàng, Trạng Thái Đơn Hàng, Lý do hủy, SKU phân loại hàng, Tổng giá trị đơn hàng (VND), Đơn Vị Vận Chuyển.</p>
           </div>
         </div>
-
-        <div class="stats-grid" id="cancelStats">
-          <div class="stat-card">
-            <div class="stat-label" id="primaryCountLabel">Tổng số đơn</div>
-            <div class="stat-value" id="cancelledOrdersCount">—</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" id="primaryValueLabel">Tổng giá trị</div>
-            <div class="stat-value" id="cancelledOrdersValue">—</div>
-          </div>
-        </div>
       </section>
 
       <section class="view-menu" id="orderViewMenu" hidden>
@@ -58,6 +49,17 @@
         <button class="view-tab" type="button" data-view="cancelled">Đơn hủy</button>
         <button class="view-tab" type="button" data-view="returnRefund">Trả hàng / hoàn tiền</button>
       </section>
+
+      <div class="stats-grid" id="cancelStats">
+        <div class="stat-card">
+          <div class="stat-label" id="primaryCountLabel">Tổng số đơn</div>
+          <div class="stat-value" id="cancelledOrdersCount">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label" id="primaryValueLabel">Tổng giá trị</div>
+          <div class="stat-value" id="cancelledOrdersValue">—</div>
+        </div>
+      </div>
 
       <section class="chart-panel">
         <div class="section-header">
@@ -67,11 +69,24 @@
           </div>
           <div class="chart-actions">
             <span id="cancelSummary" class="section-meta">—</span>
+            <button id="cancelExportBtn" class="ghost-btn ghost-btn--sm" type="button">Xuất PDF</button>
             <button id="cancelBackBtn" class="ghost-btn ghost-btn--sm" hidden>Quay lại</button>
           </div>
         </div>
         <div class="chart-wrapper">
           <canvas id="cancelPieChart"></canvas>
+        </div>
+        <div class="chart-data">
+          <div class="section-header chart-data__header">
+            <h3>Bảng dữ liệu biểu đồ</h3>
+            <span id="cancelPieTableMeta" class="section-meta">Chưa có dữ liệu</span>
+          </div>
+          <div id="cancelPieTableContainer" class="table-container empty-state chart-data__table">
+            <div class="empty-state__content">
+              <h3>Chưa có dữ liệu</h3>
+              <p>Bảng dữ liệu sẽ hiển thị theo roll-up / drill-down của biểu đồ.</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -82,6 +97,7 @@
             <div class="section-meta">Xem xu hướng tăng/giảm</div>
           </div>
           <div class="chart-actions">
+            <button id="trendExportBtn" class="ghost-btn ghost-btn--sm" type="button">Xuất PDF</button>
             <label class="ctrl">
               <span>Trục X</span>
               <select id="trendGranularity">
@@ -107,6 +123,18 @@
         <div class="chart-wrapper chart-wrapper--line">
           <canvas id="cancelTrendChart"></canvas>
         </div>
+        <div class="chart-data">
+          <div class="section-header chart-data__header">
+            <h3>Bảng dữ liệu biểu đồ</h3>
+            <span id="cancelTrendTableMeta" class="section-meta">Chưa có dữ liệu</span>
+          </div>
+          <div id="cancelTrendTableContainer" class="table-container empty-state chart-data__table">
+            <div class="empty-state__content">
+              <h3>Chưa có dữ liệu</h3>
+              <p>Bảng dữ liệu sẽ hiển thị theo bộ lọc và breakdown hiện tại của biểu đồ.</p>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="chart-panel">
@@ -116,14 +144,15 @@
             <div id="skuPieBreadcrumb" class="section-meta">Theo mẫu (Gấm / PE / Còn lại)</div>
           </div>
           <div class="chart-actions">
+            <button id="skuExportBtn" class="ghost-btn ghost-btn--sm" type="button">Xuất PDF</button>
             <button id="skuPieBackBtn" class="ghost-btn ghost-btn--sm" type="button" hidden>← Quay lại</button>
             <label class="ctrl">
               <span>Top SP</span>
               <select id="skuTopN">
-                <option value="3">3</option>
-                <option value="5">5</option>
-                <option value="10" selected>10</option>
-                <option value="20">20</option>
+                <option value="1-10" selected>Top 10</option>
+                <option value="11-20">Top 11-20</option>
+                <option value="21-30">Top 21-30</option>
+                <option value="31-40">Top 31-40</option>
                 <option value="all">Toàn bộ</option>
               </select>
             </label>
@@ -131,6 +160,18 @@
         </div>
         <div class="chart-wrapper chart-wrapper--pie">
           <canvas id="cancelSkuChart"></canvas>
+        </div>
+        <div class="chart-data">
+          <div class="section-header chart-data__header">
+            <h3>Bảng dữ liệu biểu đồ</h3>
+            <span id="cancelSkuTableMeta" class="section-meta">Chưa có dữ liệu</span>
+          </div>
+          <div id="cancelSkuTableContainer" class="table-container empty-state chart-data__table">
+            <div class="empty-state__content">
+              <h3>Chưa có dữ liệu</h3>
+              <p>Bảng dữ liệu sẽ hiển thị theo cấp mẫu / loại / sản phẩm đang xem.</p>
+            </div>
+          </div>
         </div>
       </section>
 

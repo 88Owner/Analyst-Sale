@@ -161,6 +161,18 @@ body {
   justify-content: flex-end;
 }
 
+.chart-wrapper {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.chart-wrapper--line,
+.chart-wrapper--pie {
+  padding: 12px;
+}
+
 .ctrl {
   display: inline-flex;
   align-items: center;
@@ -401,6 +413,19 @@ body {
 .chart-wrapper--bar,
 .chart-wrapper--pie {
   min-height: 340px;
+}
+
+.chart-data {
+  margin-top: 16px;
+  display: block;
+}
+
+.chart-data__header {
+  margin-bottom: 8px;
+}
+
+.chart-data__table {
+  margin-top: 8px;
 }
 
 .app-footer {

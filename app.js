@@ -8,6 +8,64 @@ let headerByField = {};
 let currentOrderView = "all"; // all | cancelled | returnRefund
 let masterData = []; // [{ sku, tenSP, maMau, tenMau, maLoaiSP, tenLoaiSP, ngang, cao }]
 
+// Chart.js plugin: draw data labels on charts (percent on pie, value on line)
+const chartDataLabelPlugin = {
+  id: "dataLabelPlugin",
+  afterDatasetsDraw(chart) {
+    const ctx = chart.ctx;
+    const type = chart.config.type;
+    const data = chart.data;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.font = "12px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    if (type === "pie" || type === "doughnut") {
+      const dataset = data.datasets[0];
+      const total = dataset.data.reduce((a, b) => a + (Number(b) || 0), 0);
+      const meta = chart.getDatasetMeta(0);
+      meta.data.forEach((arc, idx) => {
+        const value = Number(dataset.data[idx] || 0);
+        if (!value) return;
+        const center = arc.getCenterPoint();
+        const percent = total ? Math.round((value / total) * 100) + "%" : "";
+        ctx.fillText(percent, center.x, center.y);
+      });
+    }
+
+    if (type === "line") {
+      chart.data.datasets.forEach((dataset) => {
+        const meta = chart.getDatasetMeta(chart.data.datasets.indexOf(dataset));
+        meta.data.forEach((point, idx) => {
+          const value = dataset.data[idx];
+          if (value == null) return;
+          const pos = point.getCenterPoint();
+          ctx.fillText(value, pos.x, pos.y - 10);
+        });
+      });
+    }
+
+    ctx.restore();
+  },
+};
+Chart.register(chartDataLabelPlugin);
+
+// Ensure default chart text is readable on dark background
+if (Chart?.defaults) {
+  Chart.defaults.color = "#ffffff";
+  Chart.defaults.font = Chart.defaults.font || {};
+  Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+
+  // Ensure legend labels are also white by default
+  Chart.defaults.plugins = Chart.defaults.plugins || {};
+  Chart.defaults.plugins.legend = Chart.defaults.plugins.legend || {};
+  Chart.defaults.plugins.legend.labels =
+    Chart.defaults.plugins.legend.labels || {};
+  Chart.defaults.plugins.legend.labels.color = "#ffffff";
+}
+
 function loadMasterData() {
   try {
     const raw = sessionStorage.getItem("PMSALE_MASTER_DATA");
@@ -47,7 +105,7 @@ function getMauFromSku(skuRaw) {
   return "PE"; // còn lại trong master là PE
 }
 
-// Loại: Rido | Dán | Dán 2 lớp | Vfa | Khác
+// Loại: Rido | Dán | Dán 2 lớp | Ore | Khác
 function getLoaiFromSku(skuRaw) {
   const sku = String(skuRaw || "").trim();
   if (!sku || !masterData.length) return "Khác";
@@ -58,7 +116,7 @@ function getLoaiFromSku(skuRaw) {
   if (t.includes("dán 2 lớp") || t.includes("dan 2 lop")) return "Dán 2 lớp";
   if (t.includes("rido")) return "Rido";
   if (t.includes("dán") || t.includes("dan")) return "Dán";
-  if (t.includes("vfa") || t.includes("vải") || t.includes("vai")) return "Vfa";
+  if (t.includes("Ore") || t.includes("vải") || t.includes("vai")) return "Ore";
   return "Khác";
 }
 
@@ -91,6 +149,35 @@ const skuGroupLevelEl = document.getElementById("skuGroupLevel");
 const skuPieBackBtn = document.getElementById("skuPieBackBtn");
 const skuPieBreadcrumbEl = document.getElementById("skuPieBreadcrumb");
 
+const cancelExportBtn = document.getElementById("cancelExportBtn");
+const trendExportBtn = document.getElementById("trendExportBtn");
+const skuExportBtn = document.getElementById("skuExportBtn");
+
+const cancelPieTableContainer = document.getElementById("cancelPieTableContainer");
+const cancelPieTableMetaEl = document.getElementById("cancelPieTableMeta");
+const cancelTrendTableContainer = document.getElementById("cancelTrendTableContainer");
+const cancelTrendTableMetaEl = document.getElementById("cancelTrendTableMeta");
+const cancelSkuTableContainer = document.getElementById("cancelSkuTableContainer");
+const cancelSkuTableMetaEl = document.getElementById("cancelSkuTableMeta");
+
+// helper for exporting chart + table panels to PDF
+async function exportPanelToPdf(panelEl, filename) {
+  if (!panelEl) return;
+  try {
+    const canvas = await html2canvas(panelEl, { scale: 2, useCORS: true });
+    const imgData = canvas.toDataURL("image/png");
+    const pdf = new jspdf.jsPDF({ unit: "pt", format: "a4" });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imgWidth = pageWidth - 40;
+    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+    pdf.addImage(imgData, "PNG", 20, 20, imgWidth, imgHeight);
+    pdf.save(filename);
+  } catch (err) {
+    console.error("Export PDF failed", err);
+  }
+}
+
 fileInput.addEventListener("change", handleFileSelect);
 downloadSampleBtn.addEventListener("click", downloadSampleFile);
 if (trendGranularityEl) trendGranularityEl.addEventListener("change", renderCancelTrendChart);
@@ -101,6 +188,24 @@ if (skuGroupLevelEl) skuGroupLevelEl.addEventListener("change", renderCancelSkuC
 if (skuPieBackBtn) skuPieBackBtn.addEventListener("click", skuPieDrillBack);
 if (cancelBackBtn) {
   cancelBackBtn.addEventListener("click", () => cancelDrillBack());
+}
+if (cancelExportBtn) {
+  cancelExportBtn.addEventListener("click", () => {
+    const panel = cancelExportBtn.closest(".chart-panel");
+    exportPanelToPdf(panel, "cancel-reason-chart.pdf");
+  });
+}
+if (trendExportBtn) {
+  trendExportBtn.addEventListener("click", () => {
+    const panel = trendExportBtn.closest(".chart-panel");
+    exportPanelToPdf(panel, "trend-chart.pdf");
+  });
+}
+if (skuExportBtn) {
+  skuExportBtn.addEventListener("click", () => {
+    const panel = skuExportBtn.closest(".chart-panel");
+    exportPanelToPdf(panel, "sku-chart.pdf");
+  });
 }
 if (orderViewMenuEl) {
   orderViewMenuEl.addEventListener("click", (evt) => {
@@ -337,6 +442,17 @@ function postProcessData() {
   );
   headerByField = bestHeaderByField;
 
+  const source = getAppSource();
+  if (source === "tiktok" && !bestHeaderByField.totalValue) {
+    // Ensure TikTok Order Amount always gets picked up even if header has extra text
+    const orderAmountHeader = headers.find((h) =>
+      normalizeHeaderText(h).includes("order amount")
+    );
+    if (orderAmountHeader) {
+      bestHeaderByField.totalValue = orderAmountHeader;
+    }
+  }
+
   importantHeaders = [
     bestHeaderByField.date,
     bestHeaderByField.customerId,
@@ -347,6 +463,7 @@ function postProcessData() {
     bestHeaderByField.sku,
     bestHeaderByField.totalValue,
     bestHeaderByField.carrier,
+    bestHeaderByField.refundAmount,
   ].filter(Boolean);
 
   parsedRows = rawRows.map((row) => {
@@ -366,11 +483,20 @@ function postProcessData() {
       getCell(row, bestHeaderByField.carrier, "Không rõ ĐVVC") || "Không rõ ĐVVC";
 
     let totalValue = toNumber(getCell(row, bestHeaderByField.totalValue, ""));
-    if (!totalValue) {
-      // fallback for older templates
+    const source = getAppSource();
+    if (!totalValue && source !== "tiktok") {
+      // fallback for older templates, only for Shopee
       const quantity = toNumber(getCell(row, bestHeaderByField.quantity, ""));
       const price = toNumber(getCell(row, bestHeaderByField.price, ""));
       if (quantity && price) totalValue = quantity * price;
+    }
+
+    let refundAmount = null;
+    if (bestHeaderByField.refundAmount) {
+      const raw = getCell(row, bestHeaderByField.refundAmount, null);
+      if (raw !== null && raw !== "") {
+        refundAmount = toNumber(raw);
+      }
     }
 
     return {
@@ -387,6 +513,7 @@ function postProcessData() {
       sku,
       carrier,
       totalValue: totalValue || 0,
+      refundAmount,
     };
   });
 
@@ -431,7 +558,13 @@ function getActiveRows() {
     return parsedRows.filter((r) => isCancelledStatus(r.orderStatus));
   }
   if (currentOrderView === "returnRefund") {
-    return parsedRows.filter((r) => hasReturnRefundStatus(r.returnRefundStatus));
+    const source = getAppSource();
+    if (source === "tiktok") {
+      // For TikTok, include rows whose status explicitly says "Return/Refund".
+      return parsedRows.filter((r) => isTikTokReturnRefundStatus(r.returnRefundStatus));
+    } else {
+      return parsedRows.filter((r) => hasReturnRefundStatus(r.returnRefundStatus));
+    }
   }
   return parsedRows;
 }
@@ -446,15 +579,38 @@ function hasReturnRefundStatus(v) {
   return true;
 }
 
+function isTikTokReturnRefundStatus(v) {
+  // Only accept exact Return/Refund status (case-insensitive, allow extra spaces around "/").
+  const s = (v || "").toString().trim().toLowerCase();
+  if (!s) return false;
+  const normalized = s.replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/");
+  return normalized === "return/refund";
+}
+
 function renderPrimaryStats() {
   const rows = getActiveRows();
   const count = rows.length;
-  const totalValue = rows.reduce(
-    (sum, r) => sum + (typeof r.totalValue === "number" ? r.totalValue : 0),
-    0
-  );
-
   const source = getAppSource();
+
+  const totalValue = rows.reduce((sum, r) => {
+    // For TikTok return/refund view, use refund amount rather than order value.
+    if (source === "tiktok" && currentOrderView === "returnRefund") {
+      return sum + (typeof r.refundAmount === "number" ? r.refundAmount : 0);
+    }
+    return sum + (typeof r.totalValue === "number" ? r.totalValue : 0);
+  }, 0);
+
+  console.log(
+    "renderPrimaryStats:",
+    currentOrderView,
+    "count:",
+    count,
+    "totalValue:",
+    totalValue,
+    source === "tiktok" && currentOrderView === "returnRefund"
+      ? "from Refund Amount"
+      : "from Order Amount"
+  );
   if (primaryCountLabelEl) {
     if (source === "tiktok") {
       primaryCountLabelEl.textContent =
@@ -471,6 +627,9 @@ function renderPrimaryStats() {
           ? "Tổng số đơn trả hàng/hoàn tiền"
           : "Tổng số đơn";
     }
+    console.log("Set primaryCountLabel:", primaryCountLabelEl.textContent);
+  } else {
+    console.log("primaryCountLabelEl not found");
   }
   if (primaryValueLabelEl) {
     if (source === "tiktok") {
@@ -488,20 +647,70 @@ function renderPrimaryStats() {
           ? "Tổng giá trị trả hàng/hoàn tiền"
           : "Tổng giá trị";
     }
+    console.log("Set primaryValueLabel:", primaryValueLabelEl.textContent);
+  } else {
+    console.log("primaryValueLabelEl not found");
   }
 
   if (cancelledOrdersCountEl) {
     cancelledOrdersCountEl.textContent = count.toLocaleString("vi-VN");
+    console.log("Set cancelledOrdersCount:", cancelledOrdersCountEl.textContent);
+  } else {
+    console.log("cancelledOrdersCountEl not found");
   }
   if (cancelledOrdersValueEl) {
     cancelledOrdersValueEl.textContent = formatCurrency(totalValue);
+    console.log("Set cancelledOrdersValue:", cancelledOrdersValueEl.textContent);
+  } else {
+    console.log("cancelledOrdersValueEl not found");
   }
 }
 
 function toNumber(value) {
   if (value == null) return 0;
   if (typeof value === "number") return value;
-  const cleaned = value.toString().replace(/[^\d,-.]/g, "").replace(",", ".");
+  const s = value.toString().trim();
+  if (!s) return 0;
+
+  // Normalize common formats:
+  // - 1.234.567,89 (Vietnamese/German style)
+  // - 1,234,567.89 (US style)
+  // - 1.234.567 (thousands separator)
+  // - 1,234,567 (thousands separator)
+  // - 1234567 (plain)
+  let cleaned = s.replace(/[^\d.,-]/g, "");
+
+  const hasDot = cleaned.includes(".");
+  const hasComma = cleaned.includes(",");
+
+  if (hasDot && hasComma) {
+    // Determine which is decimal separator by position (last separator)
+    const lastDot = cleaned.lastIndexOf(".");
+    const lastComma = cleaned.lastIndexOf(",");
+    if (lastComma > lastDot) {
+      // comma is decimal separator
+      cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+    } else {
+      // dot is decimal separator
+      cleaned = cleaned.replace(/,/g, "");
+    }
+  } else if (hasComma) {
+    // If multiple commas, treat as thousand separators; otherwise treat as decimal
+    const commaCount = (cleaned.match(/,/g) || []).length;
+    if (commaCount > 1) {
+      cleaned = cleaned.replace(/,/g, "");
+    } else {
+      cleaned = cleaned.replace(/,/g, ".");
+    }
+  } else if (hasDot) {
+    const dotCount = (cleaned.match(/\./g) || []).length;
+    if (dotCount > 1) {
+      // likely thousands separators
+      cleaned = cleaned.replace(/\./g, "");
+    }
+    // else keep dot as decimal
+  }
+
   const num = parseFloat(cleaned);
   return isNaN(num) ? 0 : num;
 }
@@ -551,6 +760,71 @@ function renderTable(rows) {
   }`;
 }
 
+function renderChartDataTable(
+  containerEl,
+  metaEl,
+  headers,
+  rows,
+  metaText,
+  emptyTitle,
+  emptyMessage
+) {
+  if (!containerEl) {
+    console.log("renderChartDataTable: containerEl not found");
+    return;
+  }
+
+  const source = getAppSource();
+  const isVi = source !== "tiktok";
+  const defaultEmptyTitle = isVi ? "Chưa có dữ liệu" : "No data";
+  const defaultEmptyMessage = isVi
+    ? "Bảng dữ liệu sẽ hiển thị theo roll-up / drill-down của biểu đồ."
+    : "Data table will show roll-up / drill-down data for the chart.";
+
+  console.log("renderChartDataTable called for", containerEl.id, "rows:", rows?.length || 0);
+
+  containerEl.classList.remove("empty-state");
+
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  headers.forEach((h) => {
+    const th = document.createElement("th");
+    th.textContent = h;
+    headerRow.appendChild(th);
+  });
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  if (!rows || !rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = headers.length;
+    td.textContent = isVi ? "Chưa có dữ liệu" : "No data";
+    td.style.textAlign = "center";
+    td.style.color = "var(--muted)";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  } else {
+    rows.forEach((row) => {
+      const tr = document.createElement("tr");
+      headers.forEach((h) => {
+        const td = document.createElement("td");
+        td.textContent = row[h] ?? "";
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  }
+  table.appendChild(tbody);
+
+  containerEl.innerHTML = "";
+  containerEl.appendChild(table);
+
+  if (metaEl) metaEl.textContent = metaText || (isVi ? "Chưa có dữ liệu" : "No data");
+}
+
 function renderCancelReasonPie() {
   if (!parsedRows.length) return;
 
@@ -577,6 +851,19 @@ function renderCancelReasonPie() {
     )})`;
   }
   updateCancelDrillUI(drill);
+
+  // Update the data table under the chart (roll-up / drill-down)
+  const source = getAppSource();
+  const isVi = source !== "tiktok";
+  const labelHeader = isVi ? "Lý do" : "Reason";
+  const countHeader = isVi ? "Số đơn" : "Count";
+  const totalLabel = isVi ? `Tổng: ${totalCancelledForPie} đơn` : `Total: ${totalCancelledForPie}`;
+  const tableRows = labels.map((l, idx) => ({
+    [labelHeader]: l,
+    [countHeader]: data[idx],
+    "%": formatPercent(totalCancelledForPie ? data[idx] / totalCancelledForPie : 0),
+  }));
+  renderChartDataTable(cancelPieTableContainer, cancelPieTableMetaEl, [labelHeader, countHeader, "%"], tableRows, totalLabel);
 
   const canvas = document.getElementById("cancelPieChart");
   if (!canvas) return;
@@ -608,11 +895,10 @@ function renderCancelReasonPie() {
         const current = currentCancelLevel();
         if (current.level === "rollup") {
           if (source === "tiktok") {
-            if (label === "Khác") {
-              drillToCancelLevel({ level: "other" });
-              return;
-            }
-            if (isDeliveryFailedReasonLabel(label, source)) {
+            if (label === "Hủy bởi người mua") drillToCancelLevel({ level: "buyer" });
+            else if (label === "Tự động hủy bởi hệ thống") drillToCancelLevel({ level: "system" });
+            else if (label === "Khác") drillToCancelLevel({ level: "other" });
+            else if (isDeliveryFailedReasonLabel(label, source)) {
               drillToCancelLevel({ level: "carrierByReason", reasonLabel: label });
             }
             return;
@@ -631,8 +917,13 @@ function renderCancelReasonPie() {
       plugins: {
         legend: {
           position: "right",
+          backgroundColor: 'rgba(2, 6, 23, 0.95)',
+          borderColor: 'rgba(56, 189, 248, 0.4)',
+          borderWidth: 1,
           labels: {
-            color: "#e5e7eb",
+            color: "#ffffff",
+            font: { family: "Inter, system-ui, sans-serif", size: 13, weight: "500" },
+            padding: 12,
             boxWidth: 14,
             boxHeight: 14,
             generateLabels(chart) {
@@ -644,6 +935,8 @@ function renderCancelReasonPie() {
                 return {
                   text: `${label}: ${value} (${pct.toFixed(1).replace(".", ",")}%)`,
                   fillStyle: ds.backgroundColor[i],
+                  fontColor: "#ffffff",
+                  strokeStyle: "transparent",
                   index: i,
                 };
               });
@@ -651,6 +944,9 @@ function renderCancelReasonPie() {
           },
         },
         tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.92)",
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
           callbacks: {
             label(context) {
               const label = context.label || "";
@@ -713,6 +1009,24 @@ function renderGenericPie() {
   }
   if (cancelBackBtn) cancelBackBtn.hidden = true;
 
+  // Update table under the chart
+  const isVi = source !== "tiktok";
+  const labelHeader = isVi
+    ? currentOrderView === "returnRefund"
+      ? "Trạng thái trả hàng/hoàn tiền"
+      : "Trạng thái"
+    : currentOrderView === "returnRefund"
+    ? "Return/Refund status"
+    : "Status";
+  const countHeader = isVi ? "Số đơn" : "Count";
+  const totalLabel = isVi ? `Tổng: ${total} đơn` : `Total: ${total}`;
+  const tableRows = labels.map((l, idx) => ({
+    [labelHeader]: l,
+    [countHeader]: data[idx],
+    "%": formatPercent(total ? data[idx] / total : 0),
+  }));
+  renderChartDataTable(cancelPieTableContainer, cancelPieTableMetaEl, [labelHeader, countHeader, "%"], tableRows, totalLabel);
+
   const canvas = document.getElementById("cancelPieChart");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -738,8 +1052,13 @@ function renderGenericPie() {
       plugins: {
         legend: {
           position: "right",
+          backgroundColor: 'rgba(2, 6, 23, 0.95)',
+          borderColor: 'rgba(56, 189, 248, 0.4)',
+          borderWidth: 1,
           labels: {
-            color: "#e5e7eb",
+            color: "#ffffff",
+            font: { family: "Inter, system-ui, sans-serif", size: 13, weight: "500" },
+            padding: 12,
             boxWidth: 14,
             boxHeight: 14,
             generateLabels(chart) {
@@ -751,6 +1070,8 @@ function renderGenericPie() {
                 return {
                   text: `${label}: ${value} (${pct.toFixed(1).replace(".", ",")}%)`,
                   fillStyle: ds.backgroundColor[i],
+                  fontColor: "#ffffff",
+                  strokeStyle: "transparent",
                   index: i,
                 };
               });
@@ -758,6 +1079,9 @@ function renderGenericPie() {
           },
         },
         tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.92)",
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
           callbacks: {
             label(context) {
               const label = context.label || "";
@@ -807,6 +1131,15 @@ function renderCancelTrendChart() {
       data: { labels: [], datasets: [] },
       options: { responsive: true, maintainAspectRatio: false },
     });
+    renderChartDataTable(
+      cancelTrendTableContainer,
+      cancelTrendTableMetaEl,
+      [],
+      [],
+      "",
+      null,
+      null
+    );
     return;
   }
 
@@ -837,6 +1170,28 @@ function renderCancelTrendChart() {
       },
       options: trendLineOptions(),
     });
+
+    // render table for trend chart
+    const isVi = getAppSource() !== "tiktok";
+    const timeHeader = isVi
+      ? granularity === "week"
+        ? "Tuần"
+        : granularity === "month"
+        ? "Tháng"
+        : "Ngày"
+      : granularity === "week"
+      ? "Week"
+      : granularity === "month"
+      ? "Month"
+      : "Day";
+    const countHeader = isVi ? "Số đơn" : "Count";
+    const total = data.reduce((sum, v) => sum + v, 0);
+    const totalLabel = isVi ? `Tổng: ${total} đơn` : `Total: ${total}`;
+    const tableRows = allTimeKeys.map((key, idx) => ({
+      [timeHeader]: key,
+      [countHeader]: data[idx],
+    }));
+    renderChartDataTable(cancelTrendTableContainer, cancelTrendTableMetaEl, [timeHeader, countHeader], tableRows, totalLabel);
     return;
   }
 
@@ -888,6 +1243,35 @@ function renderCancelTrendChart() {
     data: { labels: allTimeKeys, datasets },
     options: trendLineOptions({ multi: true }),
   });
+
+  // render table for trend chart (breakdown)
+  const isVi = getAppSource() !== "tiktok";
+  const timeHeader = isVi
+    ? granularity === "week"
+      ? "Tuần"
+      : granularity === "month"
+      ? "Tháng"
+      : "Ngày"
+    : granularity === "week"
+    ? "Week"
+    : granularity === "month"
+    ? "Month"
+    : "Day";
+  const datasetHeaders = datasets.map((d) => d.label);
+  const tableHeaders = [timeHeader, ...datasetHeaders];
+  const tableRows = allTimeKeys.map((key, idx) => {
+    const row = { [timeHeader]: key };
+    datasets.forEach((ds) => {
+      row[ds.label] = ds.data[idx] ?? 0;
+    });
+    return row;
+  });
+  const total = datasets.reduce(
+    (sum, ds) => sum + (ds.data || []).reduce((a, b) => a + b, 0),
+    0
+  );
+  const totalLabel = isVi ? `Tổng: ${total} đơn` : `Total: ${total}`;
+  renderChartDataTable(cancelTrendTableContainer, cancelTrendTableMetaEl, tableHeaders, tableRows, totalLabel);
 }
 
 function trendLineOptions({ multi } = {}) {
@@ -909,9 +1293,19 @@ function trendLineOptions({ multi } = {}) {
     plugins: {
       legend: {
         display: !!multi,
-        labels: { color: "#e5e7eb" },
+        backgroundColor: 'rgba(2, 6, 23, 0.95)',
+        borderColor: 'rgba(56, 189, 248, 0.4)',
+        borderWidth: 1,
+        labels: {
+          color: "#ffffff",
+          font: { family: "Inter, system-ui, sans-serif", size: 13, weight: "500" },
+          padding: 12,
+        },
       },
       tooltip: {
+        backgroundColor: "rgba(15, 23, 42, 0.92)",
+        titleColor: "#ffffff",
+        bodyColor: "#ffffff",
         callbacks: {
           label(context) {
             const v = context.parsed.y;
@@ -973,8 +1367,18 @@ function buildSkuPieAgg() {
   loadMasterData();
   const activeRows = getActiveRows();
   const drill = currentSkuDrillLevel();
-  const topNRaw = skuTopNEl?.value || "10";
-  const topN = topNRaw === "all" ? 99999 : Math.max(1, parseInt(topNRaw, 10) || 10);
+  const topNRaw = skuTopNEl?.value || "1-10";
+  let start = 0, end = 10;
+  if (topNRaw === "all") {
+    start = 0;
+    end = 99999;
+  } else {
+    const parts = topNRaw.split("-");
+    if (parts.length === 2) {
+      start = Math.max(0, parseInt(parts[0], 10) - 1);
+      end = parseInt(parts[1], 10);
+    }
+  }
 
   if (drill.level === "rollup") {
     const agg = { Gấm: 0, PE: 0, "Còn lại": 0 };
@@ -989,13 +1393,13 @@ function buildSkuPieAgg() {
   if (drill.level === "mau") {
     const mau = drill.mau || "";
     const filtered = activeRows.filter((r) => getMauFromSku((r.sku || "").toString().trim()) === mau);
-    const agg = { Rido: 0, Dán: 0, "Dán 2 lớp": 0, Vfa: 0, Khác: 0 };
+    const agg = { Rido: 0, Dán: 0, "Dán 2 lớp": 0, Ore: 0, Khác: 0 };
     filtered.forEach((r) => {
       const sku = (r.sku || "").toString().trim() || "";
       const loai = getLoaiFromSku(sku);
       agg[loai] = (agg[loai] || 0) + 1;
     });
-    const labels = ["Rido", "Dán", "Dán 2 lớp", "Vfa", "Khác"];
+    const labels = ["Rido", "Dán", "Dán 2 lớp", "Ore", "Khác"];
     return { labels, data: labels.map((l) => agg[l]), drill: "loai", filter: { mau } };
   }
 
@@ -1012,7 +1416,7 @@ function buildSkuPieAgg() {
       const name = resolveSkuDisplayName(sku, "full");
       counts[name] = (counts[name] || 0) + 1;
     });
-    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, topN);
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(start, end);
     return { labels: sorted.map(([l]) => l), data: sorted.map(([, c]) => c), drill: null };
   }
 
@@ -1032,14 +1436,25 @@ function renderCancelSkuChart() {
   if (skuPieBreadcrumbEl) {
     const d = currentSkuDrillLevel();
     if (d.level === "rollup") {
-      skuPieBreadcrumbEl.textContent = isVi ? "Theo mẫu (Gấm / PE / Còn lại)" : "By sample";
+      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo mẫu" : "By sample";
     } else if (d.level === "mau") {
-      skuPieBreadcrumbEl.textContent = isVi ? `Mẫu: ${d.mau} → Loại` : `Sample: ${d.mau} → Type`;
+      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo loại" : `Sample: ${d.mau} → Type`;
     } else if (d.level === "loai") {
-      skuPieBreadcrumbEl.textContent = isVi ? `${d.mau} / ${d.loai} → Top SP` : `${d.mau} / ${d.loai} → Top products`;
+      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo sản phẩm" : `${d.mau} / ${d.loai} → Top products`;
     }
   }
   if (skuPieBackBtn) skuPieBackBtn.hidden = skuPieDrillState.stack.length <= 1;
+
+  // Update data table under SKU chart
+  const labelHeader = isVi ? "Mẫu/Loại/Sản phẩm" : "Sample/Type/Product";
+  const countHeader = isVi ? "Số đơn" : "Count";
+  const totalLabel = isVi ? `Tổng: ${total} đơn` : `Total: ${total}`;
+  const tableRows = labels.map((l, idx) => ({
+    [labelHeader]: l,
+    [countHeader]: data[idx],
+    "%": formatPercent(total ? data[idx] / total : 0),
+  }));
+  renderChartDataTable(cancelSkuTableContainer, cancelSkuTableMetaEl, [labelHeader, countHeader, "%"], tableRows, totalLabel);
 
   const ctx = canvas.getContext("2d");
   if (cancelSkuChartInstance) cancelSkuChartInstance.destroy();
@@ -1077,11 +1492,16 @@ function renderCancelSkuChart() {
       plugins: {
         legend: {
           position: "right",
+          backgroundColor: 'rgba(2, 6, 23, 0.95)',
+          borderColor: 'rgba(56, 189, 248, 0.4)',
+          borderWidth: 1,
           labels: {
-            color: "#e5e7eb",
+            color: "#ffffff",
+            font: { family: "Inter, system-ui, sans-serif", size: 13, weight: "500" },
+            padding: 12,
             boxWidth: 14,
             boxHeight: 14,
-            generateLabels(chart) {
+            generateLabels(chart ) {
               const ds = chart.data.datasets[0];
               const total = ds.data.reduce((a, b) => a + b, 0);
               return (chart.data.labels || []).map((label, i) => {
@@ -1090,6 +1510,8 @@ function renderCancelSkuChart() {
                 return {
                   text: `${label}: ${value} (${pct.toFixed(1).replace(".", ",")}%)`,
                   fillStyle: ds.backgroundColor[i],
+                  fontColor: "#ffffff",
+                  strokeStyle: "transparent",
                   index: i,
                 };
               });
@@ -1097,6 +1519,9 @@ function renderCancelSkuChart() {
           },
         },
         tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.92)",
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
           callbacks: {
             label(context) {
               const v = context.parsed || 0;
@@ -1277,8 +1702,8 @@ function buildCarrierAggForReason(cancelledRows, reasonLabel, source) {
 
 function classifyCancelReason(reason) {
   const r = normalizeText(reason);
-  if (r.includes("huy boi nguoi mua")) return "Hủy bởi người mua";
-  if (r.includes("tu dong huy boi he thong")) return "Tự động hủy bởi hệ thống";
+  if (r.includes("huy boi nguoi mua") || r.includes("buyer") || r.includes("cancelled by buyer") || r.includes("canceled by buyer")) return "Hủy bởi người mua";
+  if (r.includes("tu dong huy boi he thong") || r.includes("system") || r.includes("cancelled by system") || r.includes("canceled by system")) return "Tự động hủy bởi hệ thống";
   return "Khác";
 }
 
@@ -1296,42 +1721,37 @@ function buildCancelAggTikTok(cancelledRows, level) {
   const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
 
   if (level === "rollup") {
+    const agg = {
+      "Hủy bởi người mua": 0,
+      "Tự động hủy bởi hệ thống": 0,
+      "Khác": 0,
+    };
+    cancelledRows.forEach((row) => {
+      const reason = row.cancelReason || "—";
+      const bucket = classifyCancelReason(reason);
+      agg[bucket] = (agg[bucket] || 0) + 1;
+    });
+    return Object.fromEntries(Object.entries(agg).filter(([, v]) => v > 0));
+  }
+
+  // drill-down for TikTok
+  if (level === "buyer" || level === "system" || level === "other") {
     const agg = {};
-    let other = 0;
-    const pinned = sorted.find(([reason]) =>
-      isDeliveryFailedReasonLabel(reason, "tiktok")
-    );
-    const pinnedReason = pinned ? pinned[0] : null;
-
-    // build top list, but ensure pinnedReason is included if exists
-    const top = [];
-    for (const [reason, c] of sorted) {
-      if (top.length >= TOP_N) break;
-      top.push([reason, c]);
-    }
-    if (pinnedReason && !top.some(([r]) => r === pinnedReason)) {
-      // replace the last top item with pinned
-      top.pop();
-      top.push(pinned);
-    }
-
-    const topSet = new Set(top.map(([r]) => r));
-    for (const [reason, c] of sorted) {
-      if (topSet.has(reason)) agg[reason] = c;
-      else other += c;
-    }
-    if (other > 0) agg["Khác"] = other;
+    cancelledRows.forEach((row) => {
+      let reason = row.cancelReason || "—";
+      reason = CANCEL_REASON_WHITELIST.has(reason) ? reason : "Khác";
+      const bucket = classifyCancelReason(reason);
+      if (level === "buyer" && bucket !== "Hủy bởi người mua") return;
+      if (level === "system" && bucket !== "Tự động hủy bởi hệ thống") return;
+      if (level === "other" && bucket !== "Khác") return;
+      if (!agg[reason]) agg[reason] = 0;
+      agg[reason] += 1;
+    });
     return agg;
   }
 
   // drill-down for TikTok only supports "Khác": show the remaining reasons
-  if (level === "other") {
-    const agg = {};
-    sorted.forEach(([reason, c], idx) => {
-      if (idx >= TOP_N) agg[reason] = c;
-    });
-    return agg;
-  }
+  // Note: now handled above for buyer/system/other
 
   // buyer/system drill not available for TikTok (no stable taxonomy) -> fallback rollup
   return buildCancelAggTikTok(cancelledRows, "rollup");
@@ -1346,8 +1766,19 @@ function formatCurrency(v) {
 }
 
 function isCancelledStatus(status) {
-  const s = normalizeText(status);
-  return CANCELLED_STATUS_KEYS.some((k) => s.includes(normalizeText(k)));
+  const s = (status || "").toString().trim();
+  const source = getAppSource();
+  let result;
+  if (source === "tiktok") {
+    // For TikTok, check exact "Cancelled" or "Đã hủy"
+    result = s === "Cancelled" || s === "Đã hủy";
+  } else {
+    // For Shopee, use the flexible match
+    const normalized = normalizeText(s);
+    result = CANCELLED_STATUS_KEYS.some((k) => normalized.includes(normalizeText(k)));
+  }
+  console.log("isCancelledStatus:", s, "source:", source, "result:", result);
+  return result;
 }
 
 function normalizeCancelReason(reason) {
@@ -1408,6 +1839,10 @@ function buildHeaderMapping(headers, source) {
             "return/refund status",
             "return status",
             "refund status",
+            "cancelation/return type",
+            "cancellation/return type",
+            "cancelation return type",
+            "cancellation return type",
           ],
           cancelReason: ["cancel reason", "cancellation reason", "reason"],
           sku: ["seller sku", "sku", "variation sku"],
@@ -1417,7 +1852,7 @@ function buildHeaderMapping(headers, source) {
             "carrier",
             "logistics",
           ],
-          totalValue: ["order amount", "amount", "order total", "total"],
+          refundAmount: ["order refund amount", "refund amount", "refund", "amount refunded"],
         }
       : {
           date: [
@@ -1720,11 +2155,13 @@ function downloadSampleFileTikTok() {
     "Cancel Reason",
     "Shipping Provider Name",
     "Order Amount",
+    "Order Refund Amount",
   ];
   const rows = [
-    ["TT001", "Cancelled", "TSHIRT-RED-M", "Buyer changed mind", "J&T", 450000],
-    ["TT002", "Cancelled", "JEANS-BLUE-32", "Need to change delivery address", "VNPost", 450000],
-    ["TT003", "Completed", "SNEAKER-WHITE-42", "", "GHN", 1800000],
+    ["TT001", "Cancelled", "TSHIRT-RED-M", "Buyer changed mind", "J&T", 450000, ""],
+    ["TT002", "Cancelled", "JEANS-BLUE-32", "Need to change delivery address", "VNPost", 450000, ""],
+    ["TT003", "Completed", "SNEAKER-WHITE-42", "", "GHN", 1800000, ""],
+    ["TT004", "Return/Refund", "SNEAKER-WHITE-42", "", "GHN", 1800000, 1800000],
   ];
 
   let csv = headers.join(",") + "\n";
