@@ -1738,12 +1738,12 @@ function buildCancelAggTikTok(cancelledRows, level) {
   if (level === "buyer" || level === "system" || level === "other") {
     const agg = {};
     cancelledRows.forEach((row) => {
-      let reason = row.cancelReason || "—";
-      reason = CANCEL_REASON_WHITELIST.has(reason) ? reason : "Khác";
+      const reason = row.cancelReason || "—";
       const bucket = classifyCancelReason(reason);
       if (level === "buyer" && bucket !== "Hủy bởi người mua") return;
       if (level === "system" && bucket !== "Tự động hủy bởi hệ thống") return;
       if (level === "other" && bucket !== "Khác") return;
+      // Preserve original reason text to display new Cancel Reason with correct ratio
       if (!agg[reason]) agg[reason] = 0;
       agg[reason] += 1;
     });
