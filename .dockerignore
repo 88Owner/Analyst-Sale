@@ -1,0 +1,12 @@
+.git/
+.vscode/
+.gitignore
+.dockerignore
+node_modules/
+npm-debug.log
+yarn-error.log
+*.log
+.DS_Store
+.env.local
+.env.*.local
+*.pem

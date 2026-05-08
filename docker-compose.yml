@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  pmsale:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pmsale:latest
+    container_name: pmsale-app
+    ports:
+      - "5173:5173"
+    environment:
+      - NODE_ENV=production
+    restart: unless-stopped
+    volumes:
+      - ./:/app:ro
+    networks:
+      - pmsale-network
+
+networks:
+  pmsale-network:
+    driver: bridge
