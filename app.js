@@ -66,23 +66,159 @@ if (Chart?.defaults) {
   Chart.defaults.plugins.legend.labels.color = "#ffffff";
 }
 
-function loadMasterData() {
+function readMasterStorage() {
   try {
-    const raw = sessionStorage.getItem("PMSALE_MASTER_DATA");
+    return localStorage.getItem("PMSALE_MASTER_DATA") || sessionStorage.getItem("PMSALE_MASTER_DATA");
+  } catch (_) {
+    try {
+      return sessionStorage.getItem("PMSALE_MASTER_DATA");
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+function loadMasterData(force) {
+  if (!force && masterData.length) return masterData;
+  try {
+    const raw = readMasterStorage();
     masterData = raw ? JSON.parse(raw) : [];
+    if (window.SkuConvert && SkuConvert.rebuildAliasMapFromMaster && masterData.length) {
+      SkuConvert.rebuildAliasMapFromMaster(masterData);
+      if (SkuConvert.buildMasterIndex) SkuConvert.buildMasterIndex(masterData);
+    }
   } catch (_) {
     masterData = [];
   }
+  return masterData;
 }
-loadMasterData();
+loadMasterData(true);
+
+function isTikTokSource() {
+  return getAppSource() === "tiktok";
+}
+
+function unknownSkuLabel() {
+  return isTikTokSource() ? "Unknown SKU" : "Không rõ SKU";
+}
+
+function refreshMasterFromStorage() {
+  if (window.SkuConvert?.invalidateCache) SkuConvert.invalidateCache();
+  masterData = [];
+  return loadMasterData(true);
+}
+
+function updateMasterStatusUI() {
+  const el = document.getElementById("masterStatus");
+  if (!el) return;
+  refreshMasterFromStorage();
+  const isVi = !isTikTokSource();
+  const mapCount =
+    window.SkuConvert && SkuConvert.loadSkuMaps
+      ? Object.keys(SkuConvert.loadSkuMaps().patternMap || {}).length +
+        Object.keys(SkuConvert.loadSkuMaps().typeMap || {}).length
+      : 0;
+  if (!masterData.length) {
+    el.textContent = isVi
+      ? "Chưa có master — import tại trang chủ để chuyển SKU cũ/mới"
+      : "No master data — import on home page to normalize old/new SKUs";
+    el.classList.add("section-meta--warn");
+    return;
+  }
+  el.classList.remove("section-meta--warn");
+  el.textContent = isVi
+    ? `Master: ${masterData.length} SP, ${mapCount} mã tra cứu (SKU cũ/mới đồng bộ)`
+    : `Master: ${masterData.length} products, ${mapCount} lookup codes (old/new SKU sync)`;
+}
+
+function renormalizeParsedSkus() {
+  if (!parsedRows.length) return;
+  loadMasterData(true);
+  parsedRows = parsedRows.map((r) => {
+    const skuNorm = normalizeOrderSku(r.skuRaw || r.sku);
+    return {
+      ...r,
+      sku: skuNorm.sku,
+      skuRaw: skuNorm.skuRaw,
+      skuLegacy: skuNorm.skuLegacy,
+    };
+  });
+  renderTable();
+  renderCancelSkuChart();
+  if (currentOrderView === "cancelled") renderCancelReasonPie();
+  renderCancelTrendChart();
+  renderPrimaryStats();
+}
+
+function initMasterStorageSync() {
+  window.addEventListener("storage", (e) => {
+    if (
+      e.key === "PMSALE_MASTER_DATA" ||
+      e.key === "PMSALE_SKU_MAPS" ||
+      e.key === "PMSALE_SKU_ALIAS"
+    ) {
+      renormalizeParsedSkus();
+      updateMasterStatusUI();
+    }
+  });
+  updateMasterStatusUI();
+}
+
+function normalizeOrderSku(rawSku) {
+  const emptyLabel = unknownSkuLabel();
+  const skuRaw = String(rawSku || "").trim() || emptyLabel;
+  if (skuRaw === emptyLabel) {
+    return { sku: skuRaw, skuRaw };
+  }
+  if (window.SkuConvert && SkuConvert.normalizeSkuToNew) {
+    const maps = SkuConvert.loadSkuMaps();
+    const rowHint = findMasterRow(skuRaw);
+    const normalized = SkuConvert.normalizeSkuToNew(skuRaw, maps, rowHint || undefined);
+    return {
+      sku: normalized.sku || skuRaw,
+      skuRaw,
+      skuLegacy: normalized.skuLegacy,
+    };
+  }
+  return { sku: skuRaw, skuRaw };
+}
+
+function getCanonicalSku(skuRaw) {
+  const sku = String(skuRaw || "").trim();
+  if (!sku) return sku;
+  if (window.SkuConvert && SkuConvert.resolveCanonicalSku) {
+    return SkuConvert.resolveCanonicalSku(
+      sku,
+      masterData,
+      SkuConvert.loadSkuMaps(),
+      SkuConvert.loadAliasMap()
+    );
+  }
+  return sku;
+}
+
+function findMasterRow(skuRaw) {
+  if (!skuRaw || !masterData.length) return null;
+  if (window.SkuConvert && SkuConvert.findMasterRow) {
+    return SkuConvert.findMasterRow(
+      skuRaw,
+      masterData,
+      SkuConvert.loadSkuMaps(),
+      SkuConvert.loadAliasMap()
+    );
+  }
+  const sku = String(skuRaw).trim();
+  return masterData.find((r) => String(r.sku || "").trim() === sku) || null;
+}
 
 function resolveSkuDisplayName(key, level) {
   if (!key || !masterData.length) return key;
-  const k = String(key).trim();
   if (level === "full") {
-    const row = masterData.find((r) => String(r.sku || "").trim() === k);
-    return row && row.tenSP ? row.tenSP : key;
+    const k = getCanonicalSku(String(key).trim());
+    const row = findMasterRow(k);
+    return row && row.tenSP ? row.tenSP : k;
   }
+  const k = String(key).trim();
   if (level === "lvl1") {
     const row = masterData.find((r) => String(r.maLoaiSP || "").trim() === k);
     return row && row.tenLoaiSP ? row.tenLoaiSP : key;
@@ -94,30 +230,154 @@ function resolveSkuDisplayName(key, level) {
   return key; // lvl3/ngang, lvl4/cao: keep raw
 }
 
-// Mẫu: Gấm (Tên Mẫu like Gấm) | PE (các mẫu còn lại trong master) | Còn lại (SKU không có trong master)
-function getMauFromSku(skuRaw) {
-  const sku = String(skuRaw || "").trim();
-  if (!sku || !masterData.length) return "Còn lại";
-  const row = masterData.find((r) => String(r.sku || "").trim() === sku);
-  if (!row) return "Còn lại";
-  const tenMau = String(row.tenMau || "").trim().toLowerCase();
-  if (tenMau.includes("gấm") || tenMau.includes("gam")) return "Gấm";
-  return "PE"; // còn lại trong master là PE
+function getSkuSegments(skuRaw) {
+  loadMasterData();
+  const sku = getCanonicalSku(String(skuRaw || "").trim());
+  if (window.SkuConvert && SkuConvert.parseSkuSegments) {
+    return SkuConvert.parseSkuSegments(sku, SkuConvert.loadSkuMaps(), masterData);
+  }
+  return {
+    sku,
+    nganh: "Khác",
+    loai: "Khác",
+    mau: "Khác",
+    ngang: "",
+    cao: "",
+    kichThuoc: sku || "Không rõ SKU",
+    ok: false,
+  };
 }
 
-// Loại: Rido | Dán | Dán 2 lớp | Ore | Khác
-function getLoaiFromSku(skuRaw) {
-  const sku = String(skuRaw || "").trim();
-  if (!sku || !masterData.length) return "Khác";
-  const row = masterData.find((r) => String(r.sku || "").trim() === sku);
-  if (!row) return "Khác";
-  const tenLoai = String(row.tenLoaiSP || "").trim();
-  const t = tenLoai.toLowerCase();
-  if (t.includes("dán 2 lớp") || t.includes("dan 2 lop")) return "Dán 2 lớp";
-  if (t.includes("rido")) return "Rido";
-  if (t.includes("dán") || t.includes("dan")) return "Dán";
-  if (t.includes("Ore") || t.includes("vải") || t.includes("vai")) return "Ore";
-  return "Khác";
+function resolveSkuSegmentLabel(segments, field, masterRow) {
+  if (window.SkuConvert && SkuConvert.resolveSegmentLabel) {
+    return SkuConvert.resolveSegmentLabel(
+      segments,
+      field,
+      SkuConvert.loadSkuMaps(),
+      masterRow
+    );
+  }
+  return segments?.[field] || "Khác";
+}
+
+function formatSkuDrillLabel(drill, field) {
+  if (!drill?.[field]) return "";
+  loadMasterData();
+  if (field === "loai" && window.SkuConvert?.resolveTypeDisplayName) {
+    return SkuConvert.resolveTypeDisplayName(
+      drill.loai,
+      SkuConvert.loadSkuMaps(),
+      masterData
+    );
+  }
+  const fakeSeg = {
+    sku: "",
+    nganh: drill.nganh || "",
+    loai: drill.loai || "",
+    mau: drill.mau || "",
+    kichThuoc: "",
+  };
+  return resolveSkuSegmentLabel(fakeSeg, field, null);
+}
+
+function formatSkuDrillPath(drill, isVi) {
+  if (!drill || drill.level === "rollup") {
+    return isVi ? "Theo ngành" : "By sector";
+  }
+  const parts = [];
+  if (drill.nganh) parts.push(formatSkuDrillLabel(drill, "nganh") || drill.nganh);
+  if (drill.loai) parts.push(formatSkuDrillLabel(drill, "loai") || drill.loai);
+  if (drill.mau) parts.push(formatSkuDrillLabel(drill, "mau") || drill.mau);
+
+  if (drill.level === "nganh") {
+    return isVi ? `Ngành: ${parts[0]} → Loại` : `Sector: ${parts[0]} → Type`;
+  }
+  if (drill.level === "loai") {
+    return isVi ? `${parts.join(" / ")} → Mẫu` : `${parts.join(" / ")} → Pattern`;
+  }
+  if (drill.level === "mau") {
+    return isVi ? `${parts.join(" / ")} → Kích thước` : `${parts.join(" / ")} → Size`;
+  }
+  return parts.join(" / ");
+}
+
+function skuRowMatchesDrill(skuRaw, drill) {
+  const seg = getSkuSegments(skuRaw);
+  if (!seg) return false;
+  if (drill.level === "rollup") return true;
+  if (drill.nganh && seg.nganh !== drill.nganh) return false;
+  if (drill.level === "nganh") return true;
+  if (drill.loai && seg.loai !== drill.loai) return false;
+  if (drill.level === "loai") return true;
+  if (drill.mau && seg.mau !== drill.mau) return false;
+  return drill.level === "mau";
+}
+
+function resolveGroupDisplayLabel(key, groupField, nganhHint) {
+  loadMasterData();
+  const maps = window.SkuConvert ? SkuConvert.loadSkuMaps() : { patternMap: {}, typeMap: {} };
+
+  if (groupField === "loai" && window.SkuConvert?.resolveTypeDisplayName) {
+    return SkuConvert.resolveTypeDisplayName(key, maps, masterData);
+  }
+
+  if (groupField === "mau" && window.SkuConvert?.resolveSegmentLabel) {
+    return SkuConvert.resolveSegmentLabel(
+      { sku: "", nganh: nganhHint || "", loai: "", mau: key, kichThuoc: "" },
+      "mau",
+      maps,
+      null
+    );
+  }
+
+  if (groupField === "kichThuoc") {
+    const row = masterData.find((r) => {
+      const ng = String(r.ngang || "").trim();
+      const cao = String(r.cao || "").trim();
+      const kt = ng && cao ? `${ng}-${cao}` : ng || cao;
+      return kt === key;
+    });
+    if (row?.tenSP) return String(row.tenSP).trim();
+    return key;
+  }
+
+  const fakeSeg = {
+    sku: "",
+    nganh: groupField === "nganh" ? key : nganhHint || "",
+    loai: groupField === "loai" ? key : "",
+    mau: groupField === "mau" ? key : "",
+    kichThuoc: groupField === "kichThuoc" ? key : "",
+  };
+  return resolveSkuSegmentLabel(fakeSeg, groupField, null);
+}
+
+function aggregateSkuDrill(activeRows, drill, groupField, topStart, topEnd) {
+  const counts = {};
+
+  activeRows.forEach((r) => {
+    const skuRaw = (r.sku || "").toString().trim();
+    if (!skuRowMatchesDrill(skuRaw, drill)) return;
+
+    const seg = getSkuSegments(skuRaw);
+    if (!seg) return;
+
+    const key = seg[groupField] || "Khác";
+    counts[key] = (counts[key] || 0) + 1;
+  });
+
+  let items = Object.entries(counts)
+    .map(([key, count]) => ({
+      key,
+      label: resolveGroupDisplayLabel(key, groupField, drill.nganh),
+      count,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  if (groupField === "kichThuoc" && topEnd < 99999) {
+    items = items.slice(topStart, topEnd);
+  }
+
+  return items;
 }
 
 function getAppSource() {
@@ -221,7 +481,7 @@ const cancelDrillState = {
 };
 
 const skuPieDrillState = {
-  stack: [{ level: "rollup" }], // rollup = Mẫu | mau | loai = Top SP
+  stack: [{ level: "rollup" }], // rollup → nganh → loai → mau → kichThuoc
 };
 
 function currentCancelLevel() {
@@ -434,6 +694,9 @@ function normalizeHeader(name) {
 function postProcessData() {
   if (!rawRows.length) return;
 
+  loadMasterData(true);
+  updateMasterStatusUI();
+
   const sampleRow = rawRows[0];
   const headers = Object.keys(sampleRow);
   const { headerMap, bestHeaderByField } = buildHeaderMapping(
@@ -478,7 +741,8 @@ function postProcessData() {
     const cancelReason = normalizeCancelReason(
       getCell(row, bestHeaderByField.cancelReason, "")
     );
-    const sku = getCell(row, bestHeaderByField.sku, "Không rõ SKU") || "Không rõ SKU";
+    const skuCell = getCell(row, bestHeaderByField.sku, unknownSkuLabel()) || unknownSkuLabel();
+    const skuNorm = normalizeOrderSku(skuCell);
     const carrier =
       getCell(row, bestHeaderByField.carrier, "Không rõ ĐVVC") || "Không rõ ĐVVC";
 
@@ -510,14 +774,16 @@ function postProcessData() {
       orderStatus: orderStatus || "Không xác định",
       returnRefundStatus: (returnRefundStatus || "").toString().trim(),
       cancelReason: cancelReason || "—",
-      sku,
+      sku: skuNorm.sku,
+      skuRaw: skuNorm.skuRaw,
+      skuLegacy: skuNorm.skuLegacy,
       carrier,
       totalValue: totalValue || 0,
       refundAmount,
     };
   });
 
-  renderTable(rawRows);
+  renderTable();
   if (orderViewMenuEl) orderViewMenuEl.hidden = false;
   setOrderViewMode(currentOrderView);
   cancelDrillReset();
@@ -715,17 +981,28 @@ function toNumber(value) {
   return isNaN(num) ? 0 : num;
 }
 
-function renderTable(rows) {
-  if (!rows.length) {
-    tableContainer.innerHTML =
-      '<div class="empty-state__content"><h3>Không có dữ liệu</h3><p>Hãy import file để xem trước dữ liệu.</p></div>';
-    rowCountEl.textContent = "Chưa có dữ liệu";
+function renderTable() {
+  const source = getAppSource();
+  const isVi = source !== "tiktok";
+
+  if (!parsedRows.length) {
+    tableContainer.innerHTML = `<div class="empty-state__content"><h3>${
+      isVi ? "Không có dữ liệu" : "No data"
+    }</h3><p>${isVi ? "Hãy import file để xem trước dữ liệu." : "Import a file to preview data."}</p></div>`;
+    if (rowCountEl) {
+      rowCountEl.textContent = isVi ? "Chưa có dữ liệu" : "No data yet";
+    }
     return;
   }
 
   const headers = importantHeaders.length
-    ? importantHeaders
-    : Object.keys(rows[0]);
+    ? [...importantHeaders]
+    : Object.keys(parsedRows[0].raw || {});
+  const normalizedHeader = isVi ? "SKU chuẩn" : "Normalized SKU";
+  const hasSkuColumn = Boolean(headerByField?.sku);
+  if (hasSkuColumn && !headers.includes(normalizedHeader)) {
+    headers.push(normalizedHeader);
+  }
 
   const table = document.createElement("table");
   const thead = document.createElement("thead");
@@ -740,11 +1017,28 @@ function renderTable(rows) {
 
   const tbody = document.createElement("tbody");
   const maxRows = 150;
-  rows.slice(0, maxRows).forEach((row) => {
+  parsedRows.slice(0, maxRows).forEach((row) => {
     const tr = document.createElement("tr");
     headers.forEach((h) => {
       const td = document.createElement("td");
-      td.textContent = row[h];
+      if (h === normalizedHeader) {
+        const converted =
+          row.skuLegacy && row.skuLegacy !== row.sku
+            ? row.sku
+            : row.sku !== row.skuRaw
+            ? row.sku
+            : row.sku;
+        td.textContent = converted || row.skuRaw || unknownSkuLabel();
+        if (row.skuLegacy && row.skuLegacy !== row.sku) {
+          td.title = isVi
+            ? `SKU gốc: ${row.skuRaw}`
+            : `Original: ${row.skuRaw}`;
+        }
+      } else {
+        const rawKey = h;
+        td.textContent =
+          row.raw && row.raw[rawKey] != null ? row.raw[rawKey] : row[rawKey] ?? "";
+      }
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
@@ -755,9 +1049,27 @@ function renderTable(rows) {
   tableContainer.innerHTML = "";
   tableContainer.appendChild(table);
 
-  rowCountEl.textContent = `Tổng số dòng: ${rows.length}${
-    rows.length > maxRows ? ` (chỉ hiển thị ${maxRows})` : ""
-  }`;
+  if (rowCountEl) {
+    const convertedCount = parsedRows.filter(
+      (r) => r.skuLegacy && r.skuLegacy !== r.sku
+    ).length;
+    const base = isVi
+      ? `Tổng số dòng: ${parsedRows.length}`
+      : `Total rows: ${parsedRows.length}`;
+    const slice =
+      parsedRows.length > maxRows
+        ? isVi
+          ? ` (chỉ hiển thị ${maxRows})`
+          : ` (showing ${maxRows})`
+        : "";
+    const convertedNote =
+      convertedCount > 0
+        ? isVi
+          ? `, ${convertedCount} SKU cũ→mới`
+          : `, ${convertedCount} old→new SKU`
+        : "";
+    rowCountEl.textContent = base + slice + convertedNote;
+  }
 }
 
 function renderChartDataTable(
@@ -1368,7 +1680,8 @@ function buildSkuPieAgg() {
   const activeRows = getActiveRows();
   const drill = currentSkuDrillLevel();
   const topNRaw = skuTopNEl?.value || "1-10";
-  let start = 0, end = 10;
+  let start = 0,
+    end = 10;
   if (topNRaw === "all") {
     start = 0;
     end = 99999;
@@ -1381,46 +1694,26 @@ function buildSkuPieAgg() {
   }
 
   if (drill.level === "rollup") {
-    const agg = { Gấm: 0, PE: 0, "Còn lại": 0 };
-    activeRows.forEach((r) => {
-      const sku = (r.sku || "").toString().trim() || "";
-      const mau = getMauFromSku(sku);
-      agg[mau] = (agg[mau] || 0) + 1;
-    });
-    return { labels: ["Gấm", "PE", "Còn lại"], data: [agg["Gấm"], agg["PE"], agg["Còn lại"]], drill: "mau" };
+    const items = aggregateSkuDrill(activeRows, drill, "nganh", 0, 99999);
+    return { items, drill: "nganh" };
   }
 
-  if (drill.level === "mau") {
-    const mau = drill.mau || "";
-    const filtered = activeRows.filter((r) => getMauFromSku((r.sku || "").toString().trim()) === mau);
-    const agg = { Rido: 0, Dán: 0, "Dán 2 lớp": 0, Ore: 0, Khác: 0 };
-    filtered.forEach((r) => {
-      const sku = (r.sku || "").toString().trim() || "";
-      const loai = getLoaiFromSku(sku);
-      agg[loai] = (agg[loai] || 0) + 1;
-    });
-    const labels = ["Rido", "Dán", "Dán 2 lớp", "Ore", "Khác"];
-    return { labels, data: labels.map((l) => agg[l]), drill: "loai", filter: { mau } };
+  if (drill.level === "nganh") {
+    const items = aggregateSkuDrill(activeRows, drill, "loai", 0, 99999);
+    return { items, drill: "loai" };
   }
 
   if (drill.level === "loai") {
-    const mau = drill.mau || "";
-    const loai = drill.loai || "";
-    const filtered = activeRows.filter((r) => {
-      const sku = (r.sku || "").toString().trim() || "";
-      return getMauFromSku(sku) === mau && getLoaiFromSku(sku) === loai;
-    });
-    const counts = {};
-    filtered.forEach((r) => {
-      const sku = (r.sku || "").toString().trim() || "Không rõ SKU";
-      const name = resolveSkuDisplayName(sku, "full");
-      counts[name] = (counts[name] || 0) + 1;
-    });
-    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(start, end);
-    return { labels: sorted.map(([l]) => l), data: sorted.map(([, c]) => c), drill: null };
+    const items = aggregateSkuDrill(activeRows, drill, "mau", 0, 99999);
+    return { items, drill: "mau" };
   }
 
-  return { labels: [], data: [], drill: null };
+  if (drill.level === "mau") {
+    const items = aggregateSkuDrill(activeRows, drill, "kichThuoc", start, end);
+    return { items, drill: null };
+  }
+
+  return { items: [], drill: null };
 }
 
 function renderCancelSkuChart() {
@@ -1428,25 +1721,31 @@ function renderCancelSkuChart() {
   if (!canvas) return;
   if (!parsedRows.length) return;
 
-  const { labels, data, drill } = buildSkuPieAgg();
+  const { items, drill } = buildSkuPieAgg();
+  const labels = items.map((i) => i.label);
+  const data = items.map((i) => i.count);
   const total = data.reduce((s, v) => s + v, 0);
   const source = getAppSource();
   const isVi = source !== "tiktok";
 
   if (skuPieBreadcrumbEl) {
-    const d = currentSkuDrillLevel();
-    if (d.level === "rollup") {
-      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo mẫu" : "By sample";
-    } else if (d.level === "mau") {
-      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo loại" : `Sample: ${d.mau} → Type`;
-    } else if (d.level === "loai") {
-      skuPieBreadcrumbEl.textContent = isVi ? "Tỷ lệ theo sản phẩm" : `${d.mau} / ${d.loai} → Top products`;
-    }
+    skuPieBreadcrumbEl.textContent = formatSkuDrillPath(currentSkuDrillLevel(), isVi);
   }
   if (skuPieBackBtn) skuPieBackBtn.hidden = skuPieDrillState.stack.length <= 1;
 
-  // Update data table under SKU chart
-  const labelHeader = isVi ? "Mẫu/Loại/Sản phẩm" : "Sample/Type/Product";
+  const labelHeader = (() => {
+    const lvl = currentSkuDrillLevel().level;
+    if (isVi) {
+      if (lvl === "rollup") return "Ngành";
+      if (lvl === "nganh") return "Loại";
+      if (lvl === "loai") return "Mẫu";
+      return "Kích thước";
+    }
+    if (lvl === "rollup") return "Sector";
+    if (lvl === "nganh") return "Type";
+    if (lvl === "loai") return "Pattern";
+    return "Size";
+  })();
   const countHeader = isVi ? "Số đơn" : "Count";
   const totalLabel = isVi ? `Tổng: ${total} đơn` : `Total: ${total}`;
   const tableRows = labels.map((l, idx) => ({
@@ -1481,12 +1780,15 @@ function renderCancelSkuChart() {
       onClick(_evt, elements) {
         if (!elements?.length || total === 0) return;
         const idx = elements[0].index;
-        const label = labels[idx];
+        const item = items[idx];
+        if (!item) return;
         const d = currentSkuDrillLevel();
-        if (d.level === "rollup" && drill === "mau") {
-          skuPieDrillTo({ level: "mau", mau: label });
-        } else if (d.level === "mau" && drill === "loai") {
-          skuPieDrillTo({ level: "loai", mau: d.mau, loai: label });
+        if (d.level === "rollup" && drill === "nganh") {
+          skuPieDrillTo({ level: "nganh", nganh: item.key });
+        } else if (d.level === "nganh" && drill === "loai") {
+          skuPieDrillTo({ level: "loai", nganh: d.nganh, loai: item.key });
+        } else if (d.level === "loai" && drill === "mau") {
+          skuPieDrillTo({ level: "mau", nganh: d.nganh, loai: d.loai, mau: item.key });
         }
       },
       plugins: {
@@ -1533,41 +1835,6 @@ function renderCancelSkuChart() {
       },
     },
   });
-}
-
-function parseSkuHierarchy(skuRaw) {
-  const sku = (skuRaw || "").toString().trim();
-  if (!sku) return null;
-  const parts = sku.split("-").map((p) => p.trim()).filter(Boolean);
-  if (parts.length < 4) return { sku, parts, ok: false };
-  // aa-bb-ccc-ddd
-  return {
-    sku,
-    parts,
-    ok: true,
-    lvl1: parts[1] || "", // bb
-    lvl2: parts[0] || "", // aa
-    lvl3: parts[3] || "", // ddd
-    lvl4: parts[2] || "", // ccc
-  };
-}
-
-function getSkuStatKey(skuRaw, level) {
-  const parsed = parseSkuHierarchy(skuRaw);
-  if (!parsed) return "Không rõ SKU";
-  if (level === "full") return parsed.sku || "Không rõ SKU";
-  if (!parsed.ok) return "Không đúng format SKU";
-
-  const v =
-    level === "lvl2"
-      ? parsed.lvl2
-      : level === "lvl3"
-      ? parsed.lvl3
-      : level === "lvl4"
-      ? parsed.lvl4
-      : parsed.lvl1; // default lvl1
-
-  return v || "Không rõ";
 }
 
 function cancelDrillReset() {
@@ -1845,7 +2112,15 @@ function buildHeaderMapping(headers, source) {
             "cancellation return type",
           ],
           cancelReason: ["cancel reason", "cancellation reason", "reason"],
-          sku: ["seller sku", "sku", "variation sku"],
+          sku: [
+            "seller sku",
+            "seller sku id",
+            "product sku",
+            "sku id",
+            "sku",
+            "variation sku",
+            "seller product sku",
+          ],
           carrier: [
             "shipping provider name",
             "shipping provider",
@@ -2126,9 +2401,9 @@ function downloadSampleFile() {
     "Đơn Vị Vận Chuyển",
   ];
   const rows = [
-    ["HD001", "Hoàn thành", "", "TSHIRT-RED-M", 450000, "GHN"],
-    ["HD002", "Đã hủy", "Khách đổi ý", "JEANS-BLUE-32", 450000, "GHTK"],
-    ["HD003", "Đang giao", "", "SNEAKER-WHITE-42", 1800000, "VNPost"],
+    ["HD001", "Hoàn thành", "", "2-1-200-225", 450000, "GHN"],
+    ["HD002", "Đã hủy", "Khách đổi ý", "PE/RD-SD-200-225", 450000, "GHTK"],
+    ["HD003", "Đang giao", "", "PE/RD-SD-180-200", 1800000, "VNPost"],
   ];
 
   let csv = headers.join(",") + "\n";
@@ -2158,10 +2433,10 @@ function downloadSampleFileTikTok() {
     "Order Refund Amount",
   ];
   const rows = [
-    ["TT001", "Cancelled", "TSHIRT-RED-M", "Buyer changed mind", "J&T", 450000, ""],
-    ["TT002", "Cancelled", "JEANS-BLUE-32", "Need to change delivery address", "VNPost", 450000, ""],
-    ["TT003", "Completed", "SNEAKER-WHITE-42", "", "GHN", 1800000, ""],
-    ["TT004", "Return/Refund", "SNEAKER-WHITE-42", "", "GHN", 1800000, 1800000],
+    ["TT001", "Cancelled", "2-1-200-225", "Buyer changed mind", "J&T", 450000, ""],
+    ["TT002", "Cancelled", "PE/RD-SD-200-225", "Need to change delivery address", "VNPost", 450000, ""],
+    ["TT003", "Completed", "PE/RD-SD-180-200", "", "GHN", 1800000, ""],
+    ["TT004", "Return/Refund", "2-1-180-200", "", "GHN", 1800000, 1800000],
   ];
 
   let csv = headers.join(",") + "\n";
@@ -2188,3 +2463,4 @@ function downloadSampleFileTikTok() {
   URL.revokeObjectURL(url);
 }
 
+initMasterStorageSync();

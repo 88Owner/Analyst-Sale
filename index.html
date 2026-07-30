@@ -41,17 +41,19 @@
           <div class="empty-state__content">
             <h3>Chưa có master data</h3>
             <p>Cấu trúc: SKU | Tên SP | Mã Mẫu | Tên Mẫu | Mã Loại SP | Tên Loại SP | Ngang | Cao</p>
+            <p>Excel: sheet <strong>Ngành</strong> + <strong>Loại</strong>, hoặc <strong>Phụ lục</strong> gộp. SKU cũ <code>2-1-200-225</code> → <code>PE/RD-SĐ-200-225</code>.</p>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="app-footer">
-      <span>Chọn đúng page để mapping header chính xác. Master data lưu trong phiên hiện tại.</span>
+      <span>Chọn đúng page để mapping header chính xác. Master data và bảng chuyển đổi SKU lưu trên trình duyệt (localStorage).</span>
     </footer>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="sku-convert.js"></script>
   <script src="index-master.js"></script>
 </body>
 </html>

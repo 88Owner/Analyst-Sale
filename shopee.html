@@ -34,6 +34,7 @@
       <section class="data-preview" id="dataPreviewSection">
         <div class="section-header">
           <h2>Dữ liệu đã import</h2>
+          <span id="masterStatus" class="section-meta">—</span>
           <span id="rowCount" class="section-meta">Chưa có dữ liệu</span>
         </div>
         <div id="tableContainer" class="table-container empty-state">
@@ -140,14 +141,14 @@
       <section class="chart-panel">
         <div class="section-header">
           <div class="chart-title">
-            <h2>Tỷ lệ theo mẫu / loại / sản phẩm</h2>
-            <div id="skuPieBreadcrumb" class="section-meta">Theo mẫu (Gấm / PE / Còn lại)</div>
+            <h2>Tỷ lệ theo ngành / loại / mẫu / kích thước</h2>
+            <div id="skuPieBreadcrumb" class="section-meta">Theo ngành — click biểu đồ để drill-down</div>
           </div>
           <div class="chart-actions">
             <button id="skuExportBtn" class="ghost-btn ghost-btn--sm" type="button">Xuất PDF</button>
             <button id="skuPieBackBtn" class="ghost-btn ghost-btn--sm" type="button" hidden>← Quay lại</button>
             <label class="ctrl">
-              <span>Top SP</span>
+              <span>Top KT</span>
               <select id="skuTopN">
                 <option value="1-10" selected>Top 10</option>
                 <option value="11-20">Top 11-20</option>
@@ -169,7 +170,7 @@
           <div id="cancelSkuTableContainer" class="table-container empty-state chart-data__table">
             <div class="empty-state__content">
               <h3>Chưa có dữ liệu</h3>
-              <p>Bảng dữ liệu sẽ hiển thị theo cấp mẫu / loại / sản phẩm đang xem.</p>
+              <p>Bảng dữ liệu theo cấp ngành → loại → mẫu → kích thước đang xem.</p>
             </div>
           </div>
         </div>
@@ -183,6 +184,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="sku-convert.js"></script>
   <script>window.APP_SOURCE = "shopee";</script>
   <script src="app.js"></script>
 </body>

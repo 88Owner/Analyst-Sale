@@ -34,12 +34,13 @@
       <section class="data-preview" id="dataPreviewSection">
         <div class="section-header">
           <h2>Dữ liệu đã import</h2>
+          <span id="masterStatus" class="section-meta">—</span>
           <span id="rowCount" class="section-meta">Chưa có dữ liệu</span>
         </div>
         <div id="tableContainer" class="table-container empty-state">
           <div class="empty-state__content">
             <h3>Chọn file để bắt đầu</h3>
-            <p>Ưu tiên các cột: Order ID, Order Status, Seller SKU, Cancel Reason, Shipping Provider Name, Order Amount, Order Refund Amount.</p>
+            <p>Ưu tiên các cột: Order ID, Order Status, Seller SKU, Cancel Reason, Shipping Provider Name, Order Amount. Import master data tại trang chủ để đồng bộ SKU cũ/mới.</p>
           </div>
         </div>
       </section>
@@ -140,14 +141,14 @@
       <section class="chart-panel">
         <div class="section-header">
           <div class="chart-title">
-            <h2>Distribution by sample / type / product</h2>
-            <div id="skuPieBreadcrumb" class="section-meta">By sample (Gấm / PE / Other)</div>
+            <h2>Distribution by sector / type / pattern / size</h2>
+            <div id="skuPieBreadcrumb" class="section-meta">By sector — click chart to drill down</div>
           </div>
           <div class="chart-actions">
             <button id="skuExportBtn" class="ghost-btn ghost-btn--sm" type="button">Export PDF</button>
             <button id="skuPieBackBtn" class="ghost-btn ghost-btn--sm" type="button" hidden>← Back</button>
             <label class="ctrl">
-              <span>Top products</span>
+              <span>Top sizes</span>
               <select id="skuTopN">
                 <option value="1-10" selected>Top 10</option>
                 <option value="11-20">Top 11-20</option>
@@ -169,7 +170,7 @@
           <div id="cancelSkuTableContainer" class="table-container empty-state chart-data__table">
             <div class="empty-state__content">
               <h3>No data</h3>
-              <p>Data table will show current sample/type/product view.</p>
+              <p>Data table follows sector → type → pattern → size drill-down.</p>
             </div>
           </div>
         </div>
@@ -178,11 +179,12 @@
     </main>
 
     <footer class="app-footer">
-      <span>Dữ liệu TikTok đã import</span>
+      <span>TikTok data — master lookup shared with Shopee via browser storage.</span>
     </footer>
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="sku-convert.js"></script>
   <script>window.APP_SOURCE = "tiktok";</script>
   <script src="app.js"></script>
 </body>
